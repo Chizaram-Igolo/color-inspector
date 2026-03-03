@@ -508,6 +508,15 @@ return this.htmlShell({
             )
             .join("");
 
+    const searchBox = `<div class="searchBox">
+        <input
+          id="searchField"
+          type="text"
+          placeholder="Search colors or variables..."
+        />
+        <button id="clearSearchField" title="Clear search">✕</button>
+      </div>`;
+
     const groupsHtml =
       args.groups.length === 0
         ? `<div class="empty">No colors found.</div>`
@@ -747,6 +756,11 @@ return this.htmlShell({
     .value { font-weight: 650; font-size: 13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .line { font-size: 11px; opacity:.75; }
 
+    mark { background-color: rgba(255, 213, 0, 0.35); color: inherit; padding: 0 2px; border-radius: 3px; }
+    .searchBox { display: flex; gap: 6px; margin-bottom: 8px; }
+    #searchField { flex: 1; padding: 4px 6px; }
+    #clearSearchField { cursor: pointer; }
+
     .btnRow { display:flex; gap:8px; align-items:center; flex: 0 0 auto; }
     .exp {
       padding:6px 9px;
@@ -850,6 +864,7 @@ return this.htmlShell({
   ${importPanel}
 
   <div class="content">
+    ${searchBox}
     ${groupsHtml}
   </div>
 
@@ -927,12 +942,87 @@ return this.htmlShell({
         });
       }
     });
+
+    const searchField = document.getElementById("searchField");
+    const clearSearchField = document.getElementById("clearSearchField");
+
+    document.querySelectorAll(".meta .label, .meta .value").forEach((el) => {
+      el.setAttribute("data-orig", el.innerHTML);
+    });
+
+    function highlightWords(html, words) {
+      if (!words || words.length === 0) return html;
+
+      const lower = html.toLowerCase();
+      const mark = new Array(html.length).fill(false);
+
+      words.forEach((w) => {
+        if (!w) return;
+
+        let start = 0;
+        while (true) {
+          const idx = lower.indexOf(w, start);
+          if (idx === -1) break;
+
+          // Mark ALL characters in this window
+          for (let i = idx; i < idx + w.length; i++) {
+            mark[i] = true;
+          }
+
+          start = idx + 1; // allow overlapping matches
+        }
+      });
+
+      // If nothing matched
+      if (!mark.some(Boolean)) return html;
+
+      // Build output
+      let out = "";
+      let i = 0;
+
+      while (i < html.length) {
+        if (!mark[i]) {
+          out += html[i];
+          i++;
+        } else {
+          out += "<mark>";
+          while (i < html.length && mark[i]) {
+            out += html[i];
+            i++;
+          }
+          out += "</mark>";
+        }
+      }
+
+      return out;
+    }
+
+    searchField.addEventListener("input", () => {
+      const query = searchField.value.trim().toLowerCase();
+      document.querySelectorAll(".row").forEach((row) => {
+        const text = row.getAttribute("data-search") || "";
+        const matches = !query || text.includes(query);
+        row.style.display = matches ? "flex" : "none";
+        row.querySelectorAll(".meta .label, .meta .value").forEach((el) => {
+          const orig = el.getAttribute("data-orig") ?? el.innerHTML;
+          el.innerHTML = (matches && query) ? highlightWords(orig, [query]) : orig;
+        });
+      });
+    });
+
+    clearSearchField.addEventListener("click", () => {
+      searchField.value = "";
+      searchField.dispatchEvent(new Event("input"));
+    });
   </script>
 </body>
 </html>`;
   }
 
   private renderColorRow(c: ColorHit, key: string): string {
+    const searchText = [c.file, c.value, 
+      ...c.usages.map((u) => u.prop), 
+      ...c.usages.map((u) => u.line)].join(" ").toLowerCase();
     const labelLine = c.kind === "var" ? `<div class="label">Label: ${escapeHtml(c.name)}</div>` : "";
     const colorLine = `<div class="value">Color: ${escapeHtml(c.value)}</div>`;
     const lineLine = `<div class="line">Line: ${c.range.line}</div>`;
@@ -962,7 +1052,8 @@ return this.htmlShell({
      data-line="${c.range.line}"
      data-startcol="${c.range.startCol}"
      data-endcol="${c.range.endCol}"
-     data-value="${escapeHtml(c.value)}">
+     data-value="${escapeHtml(c.value)}"
+     data-search="${escapeHtmlAttr(searchText)}">
 
   <button class="swatchBtn" title="Open VS Code color picker" aria-label="Open VS Code color picker">
     <div class="swatch" style="background:${escapeHtmlAttr(c.value)}"></div>
